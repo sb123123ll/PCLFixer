@@ -16,6 +16,11 @@ namespace PCLFixer
         public List<string> Details { get; set; } = new List<string>();
     }
 
+    /// <summary>
+    /// PCL2 修复引擎：把内置的“已解除下载限制”核心（2.99.0.0）部署到启动器实际加载的位置。
+    /// PCL2 主程序是 Native 引导壳（内嵌旧版 2.12.2 托管核心），启动时会优先加载同目录下版本更高的
+    /// 热更新核心 ._cache_&lt;主程序名&gt;.exe，因此只需部署该缓存文件，无需改写主程序本体。
+    /// </summary>
     public static class PclPatcherEngine
     {
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -23,6 +28,11 @@ namespace PCLFixer
 
         public const uint FILE_ATTRIBUTE_NORMAL = 0x80;
         public const uint FILE_ATTRIBUTE_HIDDEN = 0x02;
+
+        private const string CachePrefix = "._cache_";
+
+        /// <summary>已修复核心的特征字符串（UTF-16LE，位于元数据 #US 堆）。</summary>
+        private static readonly byte[] PatchedMarker = Encoding.Unicode.GetBytes("选择整合包压缩文件");
 
         public static void UnlockFile(string filePath)
         {
@@ -216,6 +226,10 @@ namespace PCLFixer
             catch { }
         }
 
+        /// <summary>
+        /// 处理所选 PCL2 文件：把内置修复核心部署到启动器实际加载的核心文件。
+        /// 若所选文件本身就是托管核心（含 ._cache_ 缓存核心）则直接覆盖它，否则部署同目录的热更新缓存。
+        /// </summary>
         public static FixResult FixPclInstallation(string exePath, Action<string> log)
         {
             var res = new FixResult();
@@ -229,107 +243,51 @@ namespace PCLFixer
 
             string dir = Path.GetDirectoryName(exePath);
             string exeName = Path.GetFileName(exePath);
-            string cachePath = Path.Combine(dir, "._cache_" + (exeName.StartsWith("._cache_") ? exeName.Substring(8) : exeName));
+            bool selectedCache = exeName.StartsWith(CachePrefix, StringComparison.OrdinalIgnoreCase);
+            string mainExeName = selectedCache ? exeName.Substring(CachePrefix.Length) : exeName;
+            string cachePath = Path.Combine(dir, CachePrefix + mainExeName);
 
             log?.Invoke($"========== 开始处理: {exePath} ==========");
 
             try
             {
                 UnlockFile(exePath);
-                if (File.Exists(cachePath)) UnlockFile(cachePath);
 
-                byte[] embeddedPayload = GetEmbeddedPatchedCache();
+                byte[] core = GetEmbeddedPatchedCache();
+                log?.Invoke($"已载入内置修复核心（{core.Length:N0} 字节，版本 2.99.0.0）");
 
-                bool isDirectCache = exeName.StartsWith("._cache_");
-                bool isNativeWrapper = false;
+                byte[] target = File.ReadAllBytes(exePath);
 
-                byte[] targetBytes = File.ReadAllBytes(exePath);
-                int innerOffset = 0xB46EC;
-                int innerLength = 6022144;
-
-                if (targetBytes.Length >= innerOffset + innerLength)
+                if (LooksLikeManagedAssembly(target))
                 {
-                    if (targetBytes[innerOffset] == 0x4D && targetBytes[innerOffset + 1] == 0x5A)
+                    // 所选文件本身就是托管核心：直接替换为修复版核心
+                    if (ContainsPatchedMarker(target))
                     {
-                        isNativeWrapper = true;
-                    }
-                }
-
-                if (isNativeWrapper)
-                {
-                    log?.Invoke($"检测到当前文件为 Native 壳程序 ({exeName})，内嵌了托管核心。");
-
-                    try
-                    {
-                        string bak = exePath + ".bak";
-                        if (!File.Exists(bak)) File.Copy(exePath, bak, true);
-                    }
-                    catch { }
-
-                    PatchClrAssemblyInMemory(targetBytes, innerOffset, innerLength, log);
-
-                    File.WriteAllBytes(exePath, targetBytes);
-                    log?.Invoke($"成功修补 Native 引导壳中内嵌的托管核心！");
-
-                    log?.Invoke($"正在部署/覆盖热更新隐藏运行库: {cachePath} ...");
-                    try
-                    {
-                        if (File.Exists(cachePath))
-                        {
-                            UnlockFile(cachePath);
-                            File.Delete(cachePath);
-                        }
-                    }
-                    catch { }
-
-                    File.WriteAllBytes(cachePath, embeddedPayload);
-                    SetHidden(cachePath);
-                    log?.Invoke($"成功部署已解除所有下载限制的最新 2.99.0.0 核心运行库！");
-                }
-                else
-                {
-                    log?.Invoke($"检测到当前文件为 .NET 独立程序集/缓存核心 ({exeName})。");
-
-                    try
-                    {
-                        string bak = exePath + ".bak";
-                        if (!File.Exists(bak)) File.Copy(exePath, bak, true);
-                    }
-                    catch { }
-
-                    bool patchedDirectly = PatchClrAssemblyInMemory(targetBytes, 0, targetBytes.Length, log);
-                    if (patchedDirectly)
-                    {
-                        File.WriteAllBytes(exePath, targetBytes);
-                        log?.Invoke($"成功修补文件本体的字节码！");
+                        log?.Invoke("所选文件已是修复后的核心，无需重复写入。");
                     }
                     else
                     {
-                        log?.Invoke($"字节码未匹配，直接写入全功能无限制修复核心...");
-                        File.WriteAllBytes(exePath, embeddedPayload);
+                        BackupFile(exePath, log);
+                        UnlockFile(exePath);
+                        File.WriteAllBytes(exePath, core);
+                        log?.Invoke("已把修复核心写入文件本体。");
                     }
 
-                    if (!isDirectCache)
-                    {
-                        log?.Invoke($"同步部署同目录热更新核心: {cachePath} ...");
-                        try
-                        {
-                            if (File.Exists(cachePath))
-                            {
-                                UnlockFile(cachePath);
-                                File.Delete(cachePath);
-                            }
-                        }
-                        catch { }
-                        File.WriteAllBytes(cachePath, embeddedPayload);
-                        SetHidden(cachePath);
-                    }
+                    // 选中主程序（非缓存文件）时，同步部署热更新缓存，保证启动时优先加载
+                    if (!selectedCache)
+                        DeployCacheCore(cachePath, core, log);
+                }
+                else
+                {
+                    // Native 引导壳：不改写主程序，只部署热更新缓存核心
+                    log?.Invoke("检测到 Native 引导壳（主程序内嵌旧版核心），不修改主程序本体。");
+                    DeployCacheCore(cachePath, core, log);
                 }
 
                 CleanNoticeCaches(log);
 
                 res.Success = true;
-                res.Message = "修复成功！原版MC下载与版本列表功能已完美恢复。";
+                res.Message = "修复成功！已部署无下载限制的修复核心，请重新启动 PCL2 进入【下载】页面。";
                 log?.Invoke(res.Message);
             }
             catch (Exception ex)
@@ -342,108 +300,98 @@ namespace PCLFixer
             return res;
         }
 
-        private static bool PatchClrAssemblyInMemory(byte[] buffer, int offset, int length, Action<string> log)
+        /// <summary>把修复核心部署为热更新缓存文件，并校验写入结果。</summary>
+        private static void DeployCacheCore(string cachePath, byte[] core, Action<string> log)
         {
-            bool patchedAny = false;
-
-            try
+            if (File.Exists(cachePath))
             {
-                byte[] patternLoaderInit = new byte[] {
-                    0x14, 0x72, 0x8a, 0x49, 0x01, 0x70, 0x7e, 0xfd, 0x09, 0x00, 0x04
-                };
-                int idxLoaderInit = IndexOfSequence(buffer, offset, length, patternLoaderInit);
-                if (idxLoaderInit != -1)
+                UnlockFile(cachePath);
+                byte[] old = File.ReadAllBytes(cachePath);
+                if (old.Length == core.Length && ContainsPatchedMarker(old))
                 {
-                    int patchStart = idxLoaderInit + 1; // IL_001a
-                    byte[] ldsfldDlClientListLoader = new byte[] { 0x7E, 0x0F, 0x04, 0x00, 0x04 };
-                    Buffer.BlockCopy(ldsfldDlClientListLoader, 0, buffer, patchStart, 5);
-                    for (int i = 5; i < 48; i++)
-                    {
-                        buffer[patchStart + i] = 0x00; // nop
-                    }
-                    log?.Invoke($"[引擎] 已修补 PageDownloadInstall::LoaderInit，恢复原版版本列表加载器！");
-                    patchedAny = true;
+                    log?.Invoke($"热更新核心已是修复版本，跳过重复部署: {cachePath}");
+                    SetHidden(cachePath);
+                    return;
                 }
-            }
-            catch (Exception ex)
-            {
-                log?.Invoke($"[引擎] 修补 LoaderInit 提示: {ex.Message}");
+                BackupFile(cachePath, log);
             }
 
-            try
-            {
-                byte[] patternServerSub = new byte[] {
-                    0x28, 0xf8, 0x03, 0x00, 0x0a, 0x72, 0xd7, 0xf9, 0x00, 0x70, 0x28, 0xc0, 0x00, 0x00, 0x0a
-                };
-                int idxServerSub = IndexOfSequence(buffer, offset, length, patternServerSub);
-                if (idxServerSub != -1 && idxServerSub >= offset + 12)
-                {
-                    int headerPos = idxServerSub - 12;
-                    buffer[headerPos] = 0x06;
-                    buffer[headerPos + 1] = 0x2A;
-                    for (int i = 2; i < 12; i++) buffer[headerPos + i] = 0x00;
-                    log?.Invoke($"[引擎] 已屏蔽 ModSecret::ServerSub 云端公告与强制自更新！");
-                    patchedAny = true;
-                }
-                else
-                {
-                    byte[] patternServerSub212 = new byte[] {
-                        0x7e, 0x45, 0x06, 0x00, 0x04, 0x72, 0x8f, 0xe8, 0x00, 0x70, 0x28, 0xc5, 0x00, 0x00, 0x0a
-                    };
-                    int idxServerSub212 = IndexOfSequence(buffer, offset, length, patternServerSub212);
-                    if (idxServerSub212 != -1 && idxServerSub212 >= offset + 12)
-                    {
-                        int headerPos = idxServerSub212 - 12;
-                        buffer[headerPos] = 0x06;
-                        buffer[headerPos + 1] = 0x2A;
-                        for (int i = 2; i < 12; i++) buffer[headerPos + i] = 0x00;
-                        log?.Invoke($"[引擎] 已屏蔽 2.12.2 ModSecret::ServerSub 云端公告！");
-                        patchedAny = true;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                log?.Invoke($"[引擎] 修补 ServerSub 提示: {ex.Message}");
-            }
+            UnlockFile(cachePath);
+            File.WriteAllBytes(cachePath, core);
+            SetHidden(cachePath);
 
-            try
-            {
-                byte[] patternShowLog = new byte[] {
-                    0x03, 0x20, 0x9e, 0x01, 0x00, 0x00, 0x2f, 0x11, 0x09, 0x1b
-                };
-                int idxShowLog = IndexOfSequence(buffer, offset, length, patternShowLog);
-                if (idxShowLog != -1)
-                {
-                    buffer[idxShowLog + 6] = 0x2B; // bge.s -> br.s
-                    log?.Invoke($"[引擎] 已移除更新日志中的“暂不提供MC下载”提示！");
-                    patchedAny = true;
-                }
-            }
-            catch { }
+            var info = new FileInfo(cachePath);
+            if (info.Length != core.Length)
+                throw new IOException($"修复核心写入不完整（{info.Length} / {core.Length} 字节）。");
 
-            return patchedAny;
+            log?.Invoke($"已部署修复核心到热更新缓存: {cachePath}");
         }
 
-        private static int IndexOfSequence(byte[] buffer, int offset, int length, byte[] pattern)
+        /// <summary>首次处理时备份原文件，已存在备份则不覆盖，避免破坏原始文件。</summary>
+        private static void BackupFile(string path, Action<string> log)
         {
-            int end = offset + length - pattern.Length;
-            byte p0 = pattern[0];
-            for (int i = offset; i <= end; i++)
+            try
             {
-                if (buffer[i] == p0)
+                string bak = path + ".bak";
+                if (File.Exists(path) && !File.Exists(bak))
                 {
-                    bool match = true;
-                    for (int j = 1; j < pattern.Length; j++)
-                    {
-                        if (buffer[i + j] != pattern[j])
-                        {
-                            match = false;
-                            break;
-                        }
-                    }
-                    if (match) return i;
+                    File.Copy(path, bak, true);
+                    log?.Invoke($"已备份原文件: {bak}");
                 }
+            }
+            catch (Exception ex)
+            {
+                log?.Invoke($"备份失败（不影响修复）: {ex.Message}");
+            }
+        }
+
+        /// <summary>判断文件本身是否为 .NET 托管程序集（PE + 非空 CLR 运行时头）。</summary>
+        private static bool LooksLikeManagedAssembly(byte[] data)
+        {
+            try
+            {
+                if (data.Length < 0x100 || data[0] != 0x4D || data[1] != 0x5A) return false;
+
+                int pe = BitConverter.ToInt32(data, 0x3C);
+                if (pe <= 0 || pe + 0x9C > data.Length) return false;
+                if (data[pe] != 0x50 || data[pe + 1] != 0x45 || data[pe + 2] != 0 || data[pe + 3] != 0) return false;
+
+                ushort magic = BitConverter.ToUInt16(data, pe + 0x18);
+                int dataDir = pe + 0x18 + (magic == 0x20B ? 112 : 96);
+                int clr = dataDir + 14 * 8; // 数据目录 14 = CLR 运行时头
+                if (clr + 8 > data.Length) return false;
+
+                return BitConverter.ToUInt32(data, clr + 4) != 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool ContainsPatchedMarker(byte[] data)
+        {
+            return IndexOfSequence(data, PatchedMarker) >= 0;
+        }
+
+        private static int IndexOfSequence(byte[] buffer, byte[] pattern)
+        {
+            int end = buffer.Length - pattern.Length;
+            byte p0 = pattern[0];
+            for (int i = 0; i <= end; i++)
+            {
+                if (buffer[i] != p0) continue;
+
+                bool match = true;
+                for (int j = 1; j < pattern.Length; j++)
+                {
+                    if (buffer[i + j] != pattern[j])
+                    {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) return i;
             }
             return -1;
         }

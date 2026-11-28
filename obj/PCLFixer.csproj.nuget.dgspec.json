@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "c:\\Users\\thunder\\Desktop\\杂项\\mmm\\PCLFixer\\PCLFixer.csproj": {}
+    "C:\\Users\\thunder\\Desktop\\杂项\\mmm\\PCLFixer\\PCLFixer.csproj": {}
   },
   "projects": {
-    "c:\\Users\\thunder\\Desktop\\杂项\\mmm\\PCLFixer\\PCLFixer.csproj": {
+    "C:\\Users\\thunder\\Desktop\\杂项\\mmm\\PCLFixer\\PCLFixer.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "c:\\Users\\thunder\\Desktop\\杂项\\mmm\\PCLFixer\\PCLFixer.csproj",
+        "projectUniqueName": "C:\\Users\\thunder\\Desktop\\杂项\\mmm\\PCLFixer\\PCLFixer.csproj",
         "projectName": "PCL2_McDownload_Fixer",
-        "projectPath": "c:\\Users\\thunder\\Desktop\\杂项\\mmm\\PCLFixer\\PCLFixer.csproj",
+        "projectPath": "C:\\Users\\thunder\\Desktop\\杂项\\mmm\\PCLFixer\\PCLFixer.csproj",
         "packagesPath": "C:\\Users\\thunder\\.nuget\\packages\\",
-        "outputPath": "c:\\Users\\thunder\\Desktop\\杂项\\mmm\\PCLFixer\\obj\\",
+        "outputPath": "C:\\Users\\thunder\\Desktop\\杂项\\mmm\\PCLFixer\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
           "C:\\Users\\thunder\\AppData\\Roaming\\NuGet\\NuGet.Config"

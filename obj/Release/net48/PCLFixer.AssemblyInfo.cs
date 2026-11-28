@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("PCL2_McDownload_Fixer")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+a670ac5f1a8247127a8bdd0b552ec3582b020969")]
 [assembly: System.Reflection.AssemblyProductAttribute("PCL2_McDownload_Fixer")]
 [assembly: System.Reflection.AssemblyTitleAttribute("PCL2_McDownload_Fixer")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

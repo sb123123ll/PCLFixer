@@ -13,3 +13,4 @@ c:\Users\thunder\Desktop\杂项\mmm\PCLFixer\obj\Release\net48\PCLFixer.Assembly
 c:\Users\thunder\Desktop\杂项\mmm\PCLFixer\obj\Release\net48\PCLFixer.csproj.CoreCompileInputs.cache
 c:\Users\thunder\Desktop\杂项\mmm\PCLFixer\obj\Release\net48\PCL2_McDownload_Fixer.exe
 c:\Users\thunder\Desktop\杂项\mmm\PCLFixer\obj\Release\net48\PCL2_McDownload_Fixer.pdb
+C:\Users\thunder\Desktop\杂项\mmm\PCLFixer\obj\Release\net48\PCLFixer.sourcelink.json
